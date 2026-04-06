@@ -1,487 +1,886 @@
-# JSM Assets Management Scripts
+# Comprehensive Script Documentation
 
-A collection of Python scripts for managing Atlassian JSM (Jira Service Management) Assets in Cloud environments. These scripts provide utilities for syncing icons between schemas, exporting schema data with icons, and bulk deleting object types.
+## Table of Contents
+1. [export_assets_schema_with_icons.py](#1-export_assets_schema_with_iconspy)
+2. [fast_delete_assets_object_types.py](#2-fast_delete_assets_object_typespy)
+3. [guid_replacer.py](#3-guid_replacerpy)
+4. [sync_icons_schema.py](#4-sync_icons_schemaPy)
 
-## Scripts Overview
+---
 
-### 1. sync_icons_schema.py
-Synchronizes object type icons between two JSM Assets Cloud schemas by matching object type names. Useful for maintaining consistent iconography across different environments or schemas.
+## 1. export_assets_schema_with_icons.py
 
-### 2. export_assets_schema_with_icons.py  
-Exports a complete Assets schema definition including object types, attributes, and downloads associated icons. Creates a comprehensive backup that can be used for documentation or migration purposes.
+### What It Does
+Exports a complete Jira Service Management (JSM) Assets Cloud schema definition along with all associated object type icons in multiple sizes. Creates a local backup/documentation of your Assets schema including icon files and metadata.
 
-### 3. fast_delete_assets_object_types.py
-Performs bulk deletion of all object types in a schema using parallel processing and dependency-aware deletion waves. Designed for fast cleanup of test schemas or complete schema resets.
+### How It Does It
+1. **Authentication**: Uses Basic Auth (base64-encoded email:token) to access Atlassian APIs
+2. **Workspace Discovery**: Queries the site-scoped Assets workspace endpoint to get the workspace ID
+3. **Object Type Retrieval**: Fetches all object types in flat (non-hierarchical) structure from the schema
+4. **Icon Download**: For each object type with an icon:
+   - Downloads two sizes (16px and 48px) as PNG files
+   - Stores them locally with sanitized filenames
+   - Falls back to remote URLs if download fails
+5. **Attribute Collection**: Retrieves all attributes defined for each object type
+6. **JSON Export**: Writes a comprehensive manifest containing:
+   - Schema metadata (site, workspace ID, schema ID, export timestamp)
+   - All object types with attributes
+   - Local and remote icon references
 
-### 4. guid_replacer.py
-Converts schema files from GUID-based external IDs to human-readable names. Transforms complex GUID references into clean, meaningful identifiers following consistent naming conventions. Particularly useful for schemas exported from identity management systems.
+### How to Run It
 
-## Prerequisites
-
-- Python 3.7+
-- Valid Atlassian API token
-- Access to JSM Assets in Atlassian Cloud
-
-## Installation
-
-### Quick Setup
-
-1. Clone or download the scripts to your local machine
-2. Create and activate a virtual environment (recommended)
-3. Install required dependencies
-
-### Detailed Steps
-
-#### On macOS/Linux:
+#### Prerequisites
 ```bash
-# Navigate to the scripts directory
-cd /path/to/assets-scripts
-
-# Create virtual environment
-python3 -m venv venv
-
-# Activate virtual environment
-source venv/bin/activate
-
-# Install dependencies
-pip install -r requirements.txt
+pip install httpx
 ```
 
-#### On Windows:
-```cmd
-# Navigate to the scripts directory
-cd C:\path\to\assets-scripts
-
-# Create virtual environment
-python -m venv venv
-
-# Activate virtual environment
-venv\Scripts\activate
-
-# Install dependencies
-pip install -r requirements.txt
-```
-
-#### Alternative using conda:
-```bash
-# Create conda environment
-conda create -n assets-scripts python=3.9
-
-# Activate environment
-conda activate assets-scripts
-
-# Install dependencies
-pip install -r requirements.txt
-```
-
-### Verify Installation
-```bash
-# Check that packages are installed
-pip list
-
-# Test script help
-python sync_icons_schema.py --help
-```
-
-The required packages are:
-- `httpx` - Modern HTTP client for API requests
-- `rich` - Enhanced terminal output and tables
-- `anyio` - Async/await support and concurrency
-
-## Authentication
-
-All scripts require Atlassian API authentication:
-- **Site**: Your Atlassian site (e.g., `yourcompany.atlassian.net`)
-- **Email**: Your Atlassian account email
-- **API Token**: Generate at https://id.atlassian.com/manage-profile/security/api-tokens
-- **Schema ID**: Found in the Assets schema URL or via API
-
-## Script Details
-
-### sync_icons_schema.py
-
-**Purpose**: Copy object type icons from a source schema to a destination schema by matching object type names.
-
-**Key Features**:
-- Matches object types by name (with optional case-insensitive matching)
-- Shows detailed execution plan before making changes
-- Concurrent updates with configurable worker limits
-- Comprehensive error handling and retry logic
-- Detailed logging with multiple verbosity levels
-
-**Usage**:
-```bash
-# Interactive mode (will prompt for missing parameters)
-python sync_icons_schema.py
-
-# Command line mode with all parameters
-python sync_icons_schema.py \
-  --src-site "source.atlassian.net" \
-  --src-schema-id 123 \
-  --src-email "user@company.com" \
-  --src-token "SOURCE_API_TOKEN" \
-  --dst-site "destination.atlassian.net" \
-  --dst-schema-id 456 \
-  --dst-email "user@company.com" \
-  --dst-token "DEST_API_TOKEN" \
-  --max-workers 12 \
-  --dry-run
-```
-
-**Options**:
-- `--ignore-case`: Match object type names case-insensitively
-- `--force`: Update icons even when source and destination have the same icon ID
-- `--max-workers N`: Number of parallel updates (default: 12)
-- `--dry-run`: Show plan without making changes
-- `--continue-on-error`: Continue processing despite errors (default: true)
-- `--fail-fast`: Stop on first error
-- `--log-level`: DEBUG, INFO, WARN, ERROR (default: INFO)
-- `--trace-http`: Enable detailed HTTP request/response logging
-
-### export_assets_schema_with_icons.py
-
-**Purpose**: Export complete schema definition with object types, attributes, and icon files.
-
-**Key Features**:
-- Downloads object type icons in multiple sizes (16px and 48px)
-- Exports complete object type definitions including attributes
-- Creates structured JSON output with metadata
-- Organizes downloaded icons in separate directory
-- Handles missing icons gracefully
-
-**Usage**:
+#### Basic Usage
 ```bash
 python export_assets_schema_with_icons.py \
   --site "yourcompany.atlassian.net" \
   --schema-id 27 \
-  --email "you@company.com" \
-  --api-token "YOUR_API_TOKEN" \
-  --out-dir "./assets-schema-export" \
+  --email you@company.com \
+  --pat-token YOUR_PAT_TOKEN
+```
+
+#### Command-Line Arguments
+- `--site` (required): Your Atlassian site domain (e.g., `yourcompany.atlassian.net`)
+- `--schema-id` (required): The numeric ID of the Assets schema to export
+- `--email` (required): Atlassian account email address
+- `--pat-token` (required): [Personal Access Token (PAT)](https://support.atlassian.com/atlassian-account/docs/manage-api-tokens-for-your-atlassian-account/)
+- `--out-dir` (optional): Output directory (default: `./assets-schema-export`)
+- `--dry-run` (optional): Preview without downloading icons or writing files
+
+#### Example with Dry-Run
+```bash
+python export_assets_schema_with_icons.py \
+  --site "mycompany.atlassian.net" \
+  --schema-id 42 \
+  --email admin@mycompany.com \
+  --pat-token AaBbCcDdEeFfGgHh \
+  --out-dir ./my-schema-backup \
   --dry-run
 ```
 
-**Output Structure**:
+#### Output Structure
 ```
 assets-schema-export/
-├── schema_with_icons.json    # Complete schema definition
-└── icons/                    # Downloaded icon files
-    ├── TypeName__123_16.png  # 16px icons
-    └── TypeName__123_48.png  # 48px icons
+├── schema_with_icons.json          # Main manifest file
+└── icons/
+    ├── users__uuid_16.png
+    ├── users__uuid_48.png
+    ├── groups__uuid_16.png
+    └── groups__uuid_48.png
 ```
 
-**Options**:
-- `--out-dir`: Output directory (default: `./assets-schema-export`)
-- `--dry-run`: Show what would be exported without downloading
+#### Output JSON Structure
+```json
+{
+  "site": "yourcompany.atlassian.net",
+  "workspaceId": "12345...",
+  "schemaId": "27",
+  "exportedAt": "2026-04-06T10:30:45Z",
+  "objectTypes": [
+    {
+      "id": "101",
+      "name": "User",
+      "description": "...",
+      "parentObjectTypeId": null,
+      "icon": {
+        "id": "uuid-1234",
+        "name": "Person Icon",
+        "url16": "users__uuid-1234_16.png",
+        "url48": "users__uuid-1234_48.png"
+      },
+      "attributes": [...]
+    }
+  ]
+}
+```
 
-### fast_delete_assets_object_types.py
+---
 
-**Purpose**: Bulk delete all object types in a schema using dependency-aware deletion waves.
+## 2. fast_delete_assets_object_types.py
 
-**Key Features**:
-- Analyzes object type hierarchy and creates deletion waves
-- Deletes in correct order (children before parents)
-- Parallel processing within each wave for speed
-- Comprehensive error handling and retry logic
-- Shows detailed deletion plan before execution
+### What It Does
+**DESTRUCTIVE**: Bulk-deletes all object types from an Assets schema using intelligent parallel deletion with dependency-aware wave processing. Designed for fast, safe removal while respecting parent-child relationships.
 
-**Usage**:
+### How It Does It
+
+1. **Dependency Analysis**:
+   - Calculates depth of each object type in the hierarchy (root=0, children+=1)
+   - Builds deletion waves from deepest (children) to root (parents)
+   - Ensures children are deleted before parents to avoid constraint violations
+
+2. **Parallel Deletion**:
+   - Processes each wave with bounded concurrency (configurable, default 16 workers)
+   - Implements exponential backoff retry strategy: 1s, 2s, 4s, 8s
+   - Respects HTTP 429 rate-limiting with `Retry-After` header
+
+3. **Error Handling**:
+   - Distinguishes between fatal errors (auth, permissions, constraints) and transient errors
+   - Can continue on errors or fail-fast at user's choice
+   - Logs detailed status for each deletion attempt
+
+4. **Visualization**:
+   - Displays deletion plan in rich table format before execution
+   - Shows waves, type IDs, names, and parent relationships
+   - Provides clear success/failure summary at the end
+
+### How to Run It
+
+#### Prerequisites
 ```bash
-# Interactive mode
-python fast_delete_assets_object_types.py
+pip install httpx anyio rich
+```
 
-# Command line mode
+#### Interactive Mode (Prompts for Missing Args)
+```bash
+python fast_delete_assets_object_types.py \
+  --schema-id 27
+```
+Will prompt for: site, email, API token interactively (token input hidden)
+
+#### Full Command-Line Mode
+```bash
 python fast_delete_assets_object_types.py \
   --site "yourcompany.atlassian.net" \
   --schema-id 27 \
-  --email "you@company.com" \
-  --api-token "YOUR_API_TOKEN" \
+  --email admin@company.com \
+  --pat-token AaBbCcDdEeFfGgHh \
   --max-workers 16 \
   --dry-run
 ```
 
-**Options**:
-- `--max-workers N`: Parallel deletions per wave (default: 16)
-- `--dry-run`: Show deletion plan without executing
-- `--continue-on-error`: Continue despite errors (default: true)
-- `--fail-fast`: Stop on first error
+#### Command-Line Arguments
+- `--site`: Atlassian site domain
+- `--schema-id`: Schema ID to delete from
+- `--email`: Account email
+- `--pat-token`: Personal Access Token
+- `--max-workers` (optional): Parallel workers per wave (default: 16, max 50 recommended)
+- `--dry-run` (optional): Show plan without deleting
+- `--continue-on-error` (optional): Keep going despite errors (default: true)
+- `--fail-fast` (optional): Stop on first error (overrides continue-on-error)
+- `--log-level` (optional): DEBUG, INFO, WARN, ERROR (default: INFO)
 
-### guid_replacer.py
-
-**Purpose**: Convert schema files from GUID-based external IDs to human-readable names.
-
-**Key Features**:
-- Automatically detects and maps all GUID references in schema files
-- Uses intelligent naming conventions (e.g., `cmdb_users`, `users_display_name`)
-- Preserves original files and creates cleaned versions
-- Shows detailed mapping summary before applying changes
-- Handles object types, attributes, and reference relationships
-- Generates unique names to avoid conflicts
-
-**Usage**:
+#### Example: Safe Preview
 ```bash
-python guid_replacer.py schema_file.json
-```
-
-**Naming Convention**:
-- **Object Types**: `cmdb-{object_name}` (e.g., `cmdb-users`, `cmdb-groups`)
-- **Attributes**: `{object_name}-{attribute_name}` (e.g., `users-email`, `groups-description`)
-- **References**: Uses the target object type name for consistency
-
-**Example**:
-```bash
-# Convert schema with GUIDs to readable names
-python guid_replacer.py schema_export.json
-
-# Output will be: schema_export_cleaned.json
-```
-
-**Sample Files**: See `examples/` directory for before/after examples:
-- `examples/entra_id_schema.json` - Original schema with GUIDs (real-world example)
-- `examples/entra_id_schema_cleaned.json` - Cleaned schema with readable names
-
-## Common Parameters
-
-All scripts support:
-- `--site`: Atlassian site URL (without https://)
-- `--email`: Your Atlassian account email
-- `--api-token`: Your Atlassian API token
-- `--schema-id`: Assets schema ID to operate on
-- `--dry-run`: Preview mode without making changes
-
-## Safety Features
-
-- **Dry Run Mode**: All scripts support `--dry-run` to preview changes
-- **Interactive Prompts**: Scripts will prompt for missing credentials
-- **Detailed Logging**: Comprehensive logging with configurable verbosity
-- **Error Handling**: Robust retry logic and error recovery
-- **Progress Reporting**: Real-time status updates and summary reports
-
-## Security Best Practices
-
-- Never commit API tokens to version control
-- Use environment variables for credentials:
-  ```bash
-  export ATLASSIAN_EMAIL="your@email.com"
-  export ATLASSIAN_TOKEN="your_api_token"
-  ```
-- Run with `--dry-run` first to verify operations
-- Test on non-production schemas first
-
-## Error Handling
-
-All scripts include:
-- Automatic retry with exponential backoff
-- Rate limiting respect (HTTP 429 responses)
-- Authentication error detection
-- Network timeout handling
-- Detailed error messages and suggested fixes
-
-## Performance Notes
-
-- **sync_icons_schema.py**: Concurrent updates with configurable parallelism
-- **export_assets_schema_with_icons.py**: Sequential processing to avoid rate limits
-- **fast_delete_assets_object_types.py**: Wave-based parallel deletion for maximum speed
-- **guid_replacer.py**: Local file processing with intelligent GUID detection and mapping
-
-## Troubleshooting
-
-### Common Issues
-
-1. **Authentication Errors (401/403)**:
-   - Verify email and API token are correct
-   - Ensure API token has appropriate permissions
-   - Check if account has access to the specified site
-
-2. **Schema Not Found (404)**:
-   - Verify schema ID is correct
-   - Ensure schema exists and is accessible
-
-3. **Rate Limiting (429)**:
-   - Scripts automatically handle rate limits
-   - Reduce `--max-workers` if encountering frequent rate limits
-
-4. **Network Timeouts**:
-   - Check internet connectivity
-   - Try again as Atlassian APIs may have temporary issues
-
-### Debug Mode
-
-Enable debug logging for detailed troubleshooting:
-```bash
-python script_name.py --log-level DEBUG --trace-http
-```
-
-This provides:
-- Detailed HTTP request/response logging
-- API call timing information
-- Full error stack traces
-
-## API Rate Limits
-
-Atlassian Cloud APIs have rate limits:
-- Respect `Retry-After` headers (automatically handled)
-- Use reasonable concurrency levels
-- Monitor for 429 responses
-
-## Examples
-
-> 📁 **Sample Files**: See the `examples/` directory for complete before/after schema files demonstrating GUID replacement functionality.
-
-### Complete Icon Sync Workflow
-```bash
-# 1. Export source schema for backup
-python export_assets_schema_with_icons.py \
-  --site "source.atlassian.net" \
-  --schema-id 123 \
-  --email "user@company.com" \
-  --api-token "TOKEN" \
-  --out-dir "./backup-source"
-
-# 2. Preview icon sync
-python sync_icons_schema.py \
-  --src-site "source.atlassian.net" \
-  --src-schema-id 123 \
-  --dst-site "destination.atlassian.net" \
-  --dst-schema-id 456 \
-  --dry-run
-
-# 3. Execute icon sync
-python sync_icons_schema.py \
-  --src-site "source.atlassian.net" \
-  --src-schema-id 123 \
-  --dst-site "destination.atlassian.net" \
-  --dst-schema-id 456
-```
-
-### Schema Reset Workflow
-```bash
-# 1. Export current schema
-python export_assets_schema_with_icons.py \
-  --site "yourcompany.atlassian.net" \
-  --schema-id 27 \
-  --out-dir "./backup-before-reset"
-
-# 2. Preview deletion
 python fast_delete_assets_object_types.py \
-  --site "yourcompany.atlassian.net" \
-  --schema-id 27 \
-  --dry-run
-
-# 3. Execute deletion
-python fast_delete_assets_object_types.py \
-  --site "yourcompany.atlassian.net" \
-  --schema-id 27
+  --site "test.atlassian.net" \
+  --schema-id 5 \
+  --email test@test.com \
+  --pat-token token123 \
+  --dry-run \
+  --log-level DEBUG
 ```
 
-### Schema GUID Cleanup Workflow
+#### Example: Aggressive Parallel Deletion
 ```bash
-# 1. Convert exported schema to readable format
-python guid_replacer.py schema_export.json
-# Creates: schema_export_cleaned.json
-
-# 2. Review the mappings and cleaned file
-# Original: "externalId": "cmdb::externalId/15074938-6f41-458e-a33a-85050e51768a"
-# Cleaned:  "externalId": "cmdb-users"
-
-# 3. Use cleaned schema for documentation or re-import
+python fast_delete_assets_object_types.py \
+  --site "staging.atlassian.net" \
+  --schema-id 10 \
+  --email admin@staging.com \
+  --pat-token token456 \
+  --max-workers 32 \
+  --fail-fast
 ```
 
-### GUID Replacement Example
-
-**Before** (`examples/entra_id_schema.json`):
-```json
-{
-  "name": "Users",
-  "externalId": "cmdb::externalId/15074938-6f41-458e-a33a-85050e51768a",
-  "attributes": [
-    {
-      "name": "Name",
-      "externalId": "cmdb::externalId/40f847d2-afcc-4a4d-ad7c-6b27af5ff03e"
-    },
-    {
-      "name": "Groups",
-      "referenceObjectTypeExternalId": "cmdb::externalId/41e91a14-2f0f-4c9b-8716-b739a1307978"
-    }
-  ]
-}
+#### Output Example
 ```
+Wave 1/3: deleting 8 type(s) …
+[2026-04-06T10:30:45Z] [INFO] Delete: [201] 'Attribute'
+[2026-04-06T10:30:45Z] [INFO] OK [201] Deleted
 
-**After** (`examples/entra_id_schema_cleaned.json`):
-```json
-{
-  "name": "Users", 
-  "externalId": "cmdb-users",
-  "attributes": [
-    {
-      "name": "Name",
-      "externalId": "users-name"
-    },
-    {
-      "name": "Groups",
-      "referenceObjectTypeExternalId": "cmdb-groups"
-    }
-  ]
-}
+Summary: status=SUCCESS, deleted=24, errors=0, total=24
 ```
-
-## Contributing
-
-### Development Workflow
-
-When contributing changes to these scripts:
-
-1. **Create a feature branch** from main:
-   ```bash
-   git checkout -b feature/your-feature-name
-   ```
-
-2. **Make your changes** following these guidelines:
-   - Test with `--dry-run` first
-   - Add appropriate error handling
-   - Update this README for new features
-   - Follow existing code style and patterns
-
-3. **Test thoroughly**:
-   ```bash
-   # Test all scripts with dry-run
-   python sync_icons_schema.py --dry-run
-   python export_assets_schema_with_icons.py --dry-run
-   python fast_delete_assets_object_types.py --dry-run
-   ```
-
-4. **Submit a Pull Request**:
-   - Push your feature branch to the repository
-   - Create a pull request against the `main` branch
-   - Include a clear description of changes and why they're needed
-   - Reference any related issues
-
-### Pull Request Guidelines
-
-- **Never push directly to main** - always use pull requests
-- Include test results and screenshots if applicable
-- Update documentation for any new features or changed behavior
-- Ensure all scripts still work with existing command-line interfaces
-- Add examples to the README if introducing new functionality
-
-### Code Review Process
-
-All changes should be reviewed before merging:
-- Test the changes in a development environment
-- Verify backward compatibility
-- Check that error handling is appropriate
-- Ensure security best practices are followed
-
-## License
-
-These scripts are provided as-is for managing JSM Assets. Use at your own risk and always test in non-production environments first.
-
-## Support
-
-For issues with:
-- **Atlassian APIs**: Check [Atlassian Developer Documentation](https://developer.atlassian.com/)
-- **JSM Assets**: Refer to [Assets Cloud REST API](https://developer.atlassian.com/cloud/assets/rest/)
-- **Script Issues**: Review error messages and try debug mode first
 
 ---
 
-**⚠️ Warning**: These scripts can make significant changes to your Assets schemas. Always use `--dry-run` first and test in non-production environments.
+## 3. guid_replacer.py
+
+### What It Does
+Automatically converts cryptic GUID-based references (`cmdb::externalId/uuid`) in Assets schema JSON files to human-readable names. Transforms opaque exported schema definitions into maintainable, version-controllable documents that can be synchronized across Atlassian instances via the Assets import/mapping API.
+
+### Why It's Needed
+
+**The Problem**: Atlassian JSM Assets Cloud does not provide a built-in schema promotion mechanism (sandbox → production). When you export a schema definition, all internal references are stored as GUIDs (`cmdb::externalId/[uuid]`), making them:
+- Difficult to understand and maintain manually
+- Impossible to sync reliably across sites without a translation layer
+- Hard to version-control or document
+
+**The Critical Use Case: External Source Imports**
+
+This script is **essential** when working with Assets **External Source Imports**. Unlike UI-based schema creation, external source imports cannot be fully configured through the UI—import mappings can **only** be defined programmatically via the `/mapping` endpoint PATCH operation.
+
+When importing data from an external source (e.g., ServiceNow, another CMDB, CSV/API feed), you must:
+1. Define the schema structure (object types, attributes)
+2. Define the mappings (which source fields map to which Assets attributes)
+
+**Both must be combined in a single JSON payload** sent to:
+```
+PATCH /jsm/assets/workspace/{workspace_id}/v1/importsource/{import_id}/mapping
+```
+
+The UUID problem makes this impossible to manage manually: You cannot maintain import mappings as code or version control them when they contain opaque GUIDs. You cannot reliably replicate the same import configuration across sandbox/staging/production or across multiple Atlassian instances.
+
+**The Solution**: This script enables a sustainable external source import workflow:
+
+1. **Export** your sandbox schema with `export_assets_schema_with_icons.py`
+2. **Humanize** the JSON export using `guid_replacer.py` to replace all GUIDs with semantic names
+3. **Add mappings** to the cleaned JSON file (define which source fields → Assets attributes)
+4. **Maintain** the complete JSON (schema + mappings) as source-of-truth in version control
+5. **Deploy** to any environment (prod, other sandbox, cross-tenant) by PATCH-ing the same JSON to the `/mapping` endpoint
+6. **Replicate** the same external source integration configuration across multiple sites consistently
+
+Without this translation, external source imports become:
+- Locked to a single instance (GUIDs are instance-specific)
+- Impossible to version-control or audit
+- Unreproducible across sandbox → prod promotion or multi-tenant deployments
+- Unrecoverable if the original configuration is lost
+
+With it, you have a **declarative, portable, auditable, CI/CD-friendly external import definition**.
+
+### How It Does It
+
+1. **GUID Extraction**:
+   - Scans JSON for all `cmdb::externalId/` references
+   - Extracts UUIDs using regex pattern matching
+   - Handles orphaned references in addition to object types and attributes
+
+2. **Semantic Name Generation**:
+   - **Object Types**: `cmdb-{object_name}` (e.g., `cmdb-users`, `cmdb-hardware`)
+     - Derived from the human-readable `name` field of each object type
+   - **Attributes**: `{object_type}-{attribute_name}` (e.g., `users-email`, `hardware-serial-number`)
+     - Scoped to their parent object type for clarity and uniqueness
+   - **Orphaned References**: `cmdb-ref-{first-8-digits}` (fallback)
+     - For GUIDs with no human-readable context
+   - Ensures uniqueness by appending numeric counters when name collisions occur
+
+3. **Two-Pass Processing**:
+   - **Pass 1**: Extract named object types and their attributes in hierarchy order
+   - **Pass 2**: Collect any remaining GUIDs (references, unmapped IDs, etc.) to ensure complete coverage
+
+4. **Verification & Safety**:
+   - Confirms all GUIDs in original file are accounted for in the mapping
+   - Reports any GUIDs remaining in output file (should be zero)
+   - Preserves original file intact, creates new `_cleaned` version
+   - Prompts for user confirmation before performing replacements
+
+### Complete Workflow for External Source Imports
+
+The end-to-end process leverages these scripts together with version control and CI/CD:
+
+#### **Step 1: Export Visually-Designed Schema from Sandbox**
+
+Design your schema **structure** (object types, attributes) visually in Assets UI in sandbox, then export it:
+
+**Note**: Import mappings (which source fields → Assets attributes) cannot be configured via UI—they must be added to the JSON after humanization. This is a key reason guid_replacer is essential; readable field names make it practical to hand-edit mappings.
+
+```bash
+# Using GET endpoint to retrieve the existing schema+mapping
+curl -X GET \
+  "https://api.atlassian.com/jsm/assets/workspace/<workspace_id>/v1/importsource/<import_id>/schema-and-mapping" \
+  -H "Authorization: Basic $(echo -n 'email:pat_token' | base64)" \
+  -H "Accept: application/json" \
+  > schema_export.json
+```
+
+Or via Postman:
+- Method: `GET`
+- URL: `https://api.atlassian.com/jsm/assets/workspace/{ws_id}/v1/importsource/{import_id}/schema-and-mapping`
+- Auth: Basic Auth (email + PAT token)
+- Save response to `schema_export.json`
+
+#### **Step 2: Humanize GUIDs using guid_replacer**
+
+Convert the opaque GUID-based export into human-readable, maintainable JSON:
+
+```bash
+python guid_replacer.py schema_export.json
+# Output: schema_export_cleaned.json
+```
+
+Review the cleaned JSON and verify all GUIDs were replaced with semantic names.
+
+#### **Step 3: Delete Original Schema from Sandbox (Optional)**
+
+Once you have the cleaned version, optionally clean up the original GUID-based schema:
+
+```bash
+# Option A: Using fast_delete_assets_object_types.py
+python fast_delete_assets_object_types.py \
+  --site "sandbox.atlassian.net" \
+  --schema-id <schema_id> \
+  --email admin@sandbox.com \
+  --pat-token YOUR_PAT_TOKEN \
+  --dry-run  # Review first
+
+# Option B: Manual UI deletion via Assets UI
+# Navigate to schema settings → Delete all object types
+```
+
+**Why**: Removes the GUID-based version, leaving only the human-readable cleaned version as source-of-truth.
+
+#### **Step 4: Import Cleaned Schema to Sandbox and Production**
+
+Apply the humanized schema with mappings to any environment via the **only method for import mappings**: the `/mapping` endpoint PATCH:
+
+```bash
+# Deploy to sandbox first (test environment)
+curl -X PATCH \
+  "https://api.atlassian.com/jsm/assets/workspace/<sandbox_ws_id>/v1/importsource/<import_id>/mapping" \
+  -H "Authorization: Basic $(echo -n 'sandbox_email:sandbox_pat_token' | base64)" \
+  -H "Content-Type: application/json" \
+  -d @schema_export_cleaned.json
+
+# Deploy to production (exact same JSON)
+curl -X PATCH \
+  "https://api.atlassian.com/jsm/assets/workspace/<prod_ws_id>/v1/importsource/<import_id>/mapping" \
+  -H "Authorization: Basic $(echo -n 'prod_email:prod_pat_token' | base64)" \
+  -H "Content-Type: application/json" \
+  -d @schema_export_cleaned.json
+```
+
+Or use Postman for each environment:
+- Method: `PATCH`
+- URL: `https://api.atlassian.com/jsm/assets/workspace/{ws_id}/v1/importsource/{import_id}/mapping`
+- Auth: Basic Auth (environment-specific email + PAT token)
+- Body: raw JSON → `schema_export_cleaned.json`
+
+#### **Step 5: Maintain in Version Control + CI/CD**
+
+Store the cleaned JSON in Git and automate promotion:
+
+```bash
+git add schema_export_cleaned.json
+git commit -m "Import schema: add incident type with title/description mapping"
+git push
+```
+
+**CI/CD Pipeline Example** (GitHub Actions):
+```yaml
+name: Deploy Assets Schema
+
+on:
+  push:
+    paths:
+      - 'assets-schema/schema_export_cleaned.json'
+    branches:
+      - main
+
+jobs:
+  deploy:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v3
+      
+      - name: Deploy to Production
+        run: |
+          curl -X PATCH \
+            "https://api.atlassian.com/jsm/assets/workspace/${{ secrets.PROD_WS_ID }}/v1/importsource/${{ secrets.PROD_IMPORT_ID }}/mapping" \
+            -H "Authorization: Basic $(echo -n '${{ secrets.PROD_EMAIL }}:${{ secrets.PROD_PAT_TOKEN }}' | base64)" \
+            -H "Content-Type: application/json" \
+            -d @assets-schema/schema_export_cleaned.json
+```
+
+### **Complete Workflow Diagram**
+
+```mermaid
+graph TD
+    A["🏗️ SANDBOX Dev<br/>Visual Schema Design<br/>in Assets UI<br/>- Object types<br/>- Attributes<br/><br/>⚠️ Mappings added later<br/>in JSON only"] -->|"STEP 1"| B["📥 Export Schema<br/>GET /schema-and-mapping<br/><br/>Output: schema_export.json<br/>(Contains GUIDs)"]
+    
+    B -->|"STEP 2"| C["🔄 Run guid_replacer.py<br/><br/>Output: schema_export_cleaned.json<br/>(Human-readable semantic names)"]
+    
+    C -->|"STEP 3<br/>Optional"| D["🗑️ Delete Original Schema<br/>fast_delete_assets_object_types.py<br/>or manual UI deletion<br/><br/>Removes GUID-based version"]
+    
+    D -->|"STEP 4"| E["🌱 SANDBOX Deploy<br/>PATCH /mapping<br/>- Apply schema<br/>- Test imports"]
+    D -->|"STEP 4"| F["🚀 PRODUCTION Deploy<br/>PATCH /mapping<br/>- Apply schema<br/>- Live imports"]
+    
+    D -->|"STEP 4"| G["🌍 CROSS-TENANT<br/>PATCH /mapping<br/>- Other instances<br/>- Same JSON everywhere"]
+    
+    E -->|"Success ✓"| H["📊 Git + Version Control<br/>Commit schema_export_cleaned.json<br/><br/>git add schema_export_cleaned.json<br/>git commit -m 'Add incident schema'<br/>git push origin main"]
+    F -->|"Success ✓"| H
+    G -->|"Success ✓"| H
+    
+    H -->|"STEP 5"| I["🤖 CI/CD Automation<br/>GitHub Actions / GitLab CI<br/>- Auto-deploy on push<br/>- PR review before merge<br/>- Rollback via Git history"]
+    
+    I -->|"Continuous Sync"| J["✅ All Environments In Sync<br/>Sandbox = Staging = Production<br/>= All Cross-Tenant Instances<br/><br/>Single source-of-truth<br/>in Git"]
+    
+    style A fill:#e1f5ff
+    style C fill:#fff3e0
+    style E fill:#c8e6c9
+    style F fill:#ffcdd2
+    style G fill:#f3e5f5
+    style H fill:#fff9c4
+    style I fill:#f1f8e9
+    style J fill:#c8e6c9
+```
+
+### **Key Advantages of This Workflow**
+
+| Aspect | Without guid_replacer | With guid_replacer |
+|--------|----------------------|-------------------|
+| **Maintainability** | Opaque GUID references | ✅ Human-readable semantic names |
+| **Version Control** | ✅ Technically possible | ✅ Possible + readable |
+| **Git Diffs** | UUID changes (meaningless) | ✅ Semantic changes (clear) |
+| **Human Code Review** | ❌ Impractical—can't understand PRs | ✅ Practical—reviewers understand changes |
+| **Audit Trail** | ✅ Possible, but UUID-based (opaque) | ✅ Semantic + meaningful |
+| **Reproducibility** | ✅ Deploy same JSON everywhere | ✅ Deploy same JSON everywhere |
+| **Sandbox → Prod** | ✅ Same JSON via PATCH | ✅ Same JSON via PATCH |
+| **Multi-tenant Sync** | ✅ Same JSON across instances | ✅ Same JSON across instances |
+| **Disaster Recovery** | ✅ Restore from Git | ✅ Restore from Git |
+| **CI/CD Pipeline** | ✅ Technically possible | ✅ Possible + auditable |
+| **Infrastructure-as-Code** | ❌ Not practical—unreadable | ✅ Practical—human-maintainable |
+
+### **Why Readability Matters**
+
+Without `guid_replacer`, you **can** technically store schema JSON in Git and automate deployment, but:
+
+```diff
+- "externalId": "cmdb::externalId/a1b2c3d4-5678-90ab-cdef-1234567890ab"
++ "externalId": "cmdb::externalId/e5f6g7h8-90ab-cdef-1234567890ab-abcd"
+```
+
+**What changed?** No one knows. PR reviewers cannot understand if this is:
+- A field rename?
+- An attribute deletion?
+- A schema restructuring?
+- A mapping change?
+
+With `guid_replacer`:
+
+```diff
+- "externalId": "incident-title",
++ "externalId": "incident-severity"
+```
+
+**What changed?** Crystal clear. Reviewers immediately see that "title" attribute was replaced with "severity" attribute. PRs become auditable and meaningful.
+
+**Bottom Line**: Without this workflow, external source imports are instance-locked, manual, and unreproducible. With it, they become declarative **infrastructure-as-code with human-reviewable Git history**.
+
+### How to Run It
+
+#### Prerequisites
+None (uses only Python stdlib)
+
+#### Basic Usage
+```bash
+python guid_replacer.py schema.json
+```
+
+#### Process Flow
+1. Loads JSON file and extracts GUID mappings
+2. Displays detected object types and attributes
+3. Shows summary of all GUID→name mappings
+4. Prompts for confirmation
+5. Performs replacements and writes `schema_cleaned.json`
+6. Verifies completeness (reports remaining unmapped GUIDs)
+
+#### Example Output
+```
+Loading JSON file: my_schema.json
+Extracting GUID mappings...
+
+Object Type: User -> cmdb-user
+  Attribute: Email -> users-email
+  Attribute: Department -> users-department
+Object Type: Hardware -> cmdb-hardware
+  Attribute: Serial Number -> hardware-serial-number
+  Attribute: Purchase Date -> hardware-purchase-date
+
+Found 15 GUID mappings to replace
+
+Summary of mappings:
+  a1b2c3d4-... -> cmdb-user
+  e5f6g7h8-... -> users-email
+  ...
+
+Proceed with replacing 15 GUIDs? (y/N): y
+
+Completed! Made 15 replacements.
+Original file preserved: my_schema.json
+Clean file created: my_schema_cleaned.json
+
+✅ Success! All GUIDs have been replaced with human-readable names.
+```
+
+#### Naming Convention Rules
+
+| Type | Pattern | Example |
+|------|---------|---------|
+| Object Type | `cmdb-{name}` | `cmdb-users`, `cmdb-hardware-assets` |
+| Attribute | `{object}-{attr}` | `users-email`, `hardware-serial-number` |
+| Orphaned Reference | `cmdb-ref-{prefix}` | `cmdb-ref-a1b2c3d4` |
+
+#### Input JSON Structure
+```json
+{
+  "objectTypes": [
+    {
+      "name": "User",
+      "externalId": "cmdb::externalId/a1b2c3d4-...",
+      "attributes": [
+        {
+          "name": "Email",
+          "externalId": "cmdb::externalId/e5f6g7h8-..."
+        }
+      ]
+    }
+  ]
+}
+```
+
+#### Output JSON Structure
+```json
+{
+  "objectTypes": [
+    {
+      "name": "User",
+      "externalId": "cmdb-user",
+      "attributes": [
+        {
+          "name": "Email",
+          "externalId": "users-email"
+        }
+      ]
+    }
+  ]
+}
+```
+
+#### Uniqueness Handling
+If two object types have the same base name:
+```
+User → cmdb-user
+User (duplicate) → cmdb-user-2
+User (another) → cmdb-user-3
+```
+
+### Using the Cleaned JSON with Assets Import API
+
+Once you have a cleaned, humanized schema JSON, you can apply it to any Assets instance via the **only supported method for external source imports**: the `/mapping` endpoint PATCH operation.
+
+**Important**: The payload must contain **both the schema definition AND the import mappings**. The structure should be:
+
+```json
+{
+  "objectTypes": [
+    {
+      "name": "Incident",
+      "externalId": "cmdb-incident",
+      "attributes": [
+        {
+          "name": "Title",
+          "externalId": "incident-title"
+        },
+        {
+          "name": "Description",
+          "externalId": "incident-description"
+        }
+      ]
+    }
+  ],
+  "mappings": [
+    {
+      "sourceFieldPath": "title",
+      "targetAttributeExternalId": "incident-title"
+    },
+    {
+      "sourceFieldPath": "description",
+      "targetAttributeExternalId": "incident-description"
+    }
+  ]
+}
+```
+
+Deploy to production using curl:
+```bash
+curl -X PATCH \
+  "https://api.atlassian.com/jsm/assets/workspace/<workspace_id>/v1/importsource/<import_id>/mapping" \
+  -H "Authorization: Basic $(echo -n 'email:pat_token' | base64)" \
+  -H "Content-Type: application/json" \
+  -d @schema_with_mappings.json
+```
+
+Or using Python:
+```python
+import httpx
+import json
+import base64
+
+# Load cleaned schema + mappings
+with open("schema_with_mappings.json") as f:
+    payload = json.load(f)
+
+# Send to production (or any other instance)
+token = base64.b64encode(f"email:pat_token".encode()).decode()
+headers = {
+    "Authorization": f"Basic {token}",
+    "Content-Type": "application/json"
+}
+
+async with httpx.AsyncClient(headers=headers) as client:
+    r = await client.patch(
+        f"https://api.atlassian.com/jsm/assets/workspace/{ws_id}/v1/importsource/{import_id}/mapping",
+        json=payload
+    )
+    print(f"Import mapping applied: {r.status_code}")
+    if r.status_code != 200:
+        print(f"Error: {r.text}")
+```
+
+**Critical Benefits for External Source Imports**:
+- **Version Control**: Track both schema AND mappings together as code
+- **No UI Dependency**: Mappings can ONLY be defined via this endpoint—no manual UI configuration needed
+- **Audit Trail**: See exactly what changed between versions
+- **CI/CD Integration**: Automate external import deployment to production
+- **Disaster Recovery**: Rebuild import configuration from JSON source-of-truth
+- **Cross-Tenant Sync**: Deploy identical imports across multiple Atlassian instances (sandbox → prod, multi-tenant)
+- **Reproducibility**: Every environment has the exact same schema and mappings—no drift
+
+---
+
+## 4. sync_icons_schema.py
+
+### What It Does
+Synchronizes object type icons from a source Assets schema to a destination schema by matching object types by name. Enables icon/branding consistency across multiple schemas or instances without manual re-uploading.
+
+### How It Does It
+
+1. **Schema Discovery**:
+   - Authenticates to both source and destination Atlassian sites
+   - Discovers workspace IDs for each site
+   - Lists all object types in both schemas
+
+2. **Matching Strategy**:
+   - Matches object types by name (optional case-insensitive matching)
+   - Identifies which source icons should be copied to destination
+   - Detects missing object types, missing icons, and icon mismatches
+
+3. **Sync Planning**:
+   - Generates action plan with categories:
+     - `UPDATE`: Icon will be updated (different from current)
+     - `SKIP`: Icon already matches (unless `--force` used)
+     - `SKIP_NO_SRC_ICON`: Source type has no icon
+     - `MISSING_DST`: Destination type doesn't exist
+
+4. **Parallel Execution**:
+   - Uses bounded concurrency (default 12 workers)
+   - Minimal API payload: only updates `iconId` field
+   - Implements retry backoff: 0s, 1s, 2s, 4s, 8s
+   - Respects rate-limiting with Retry-After header
+
+5. **HTTP Tracing** (Optional):
+   - With `--trace-http`, logs all HTTP requests/responses
+   - Useful for debugging permission or constraint issues
+
+### How to Run It
+
+#### Prerequisites
+```bash
+pip install httpx anyio rich
+```
+
+#### Interactive Mode (Prompts for Credentials)
+```bash
+python sync_icons_schema.py
+```
+Prompts for: source site, source schema ID, source credentials, destination site, destination schema ID, destination credentials
+
+#### Full Command-Line Mode
+```bash
+python sync_icons_schema.py \
+  --src-site "source.atlassian.net" \
+  --src-schema-id 27 \
+  --src-email admin@source.com \
+  --src-token SOURCE_TOKEN \
+  --dst-site "dest.atlassian.net" \
+  --dst-schema-id 42 \
+  --dst-email admin@dest.com \
+  --dst-token DEST_TOKEN \
+  --dry-run
+```
+
+#### Command-Line Arguments
+- `--src-site`: Source site domain
+- `--src-schema-id`: Source schema ID
+- `--src-email`: Source account email
+- `--src-token`: Source Personal Access Token (PAT)
+- `--dst-site`: Destination site domain
+- `--dst-schema-id`: Destination schema ID
+- `--dst-email`: Destination account email
+- `--dst-token`: Destination Personal Access Token (PAT)
+- `--ignore-case` (optional): Case-insensitive name matching
+- `--force` (optional): Update even if icon IDs already match
+- `--max-workers` (optional): Parallel updates (default: 12)
+- `--dry-run` (optional): Show plan without updating
+- `--continue-on-error` (optional): Keep going despite errors (default: true)
+- `--fail-fast` (optional): Stop on first error
+- `--log-level` (optional): DEBUG, INFO, WARN, ERROR (default: INFO)
+- `--trace-http` (optional): Log all HTTP requests/responses for debugging
+
+#### Example: Safe Preview
+```bash
+python sync_icons_schema.py \
+  --src-site "prod.atlassian.net" \
+  --src-schema-id 10 \
+  --src-email admin@prod.com \
+  --src-token prod_token \
+  --dst-site "staging.atlassian.net" \
+  --dst-schema-id 5 \
+  --dst-email admin@staging.com \
+  --dst-token staging_token \
+  --dry-run
+```
+
+#### Example: Force Update with Debug Logging
+```bash
+python sync_icons_schema.py \
+  --src-site "main.atlassian.net" \
+  --src-schema-id 100 \
+  --src-email admin@main.com \
+  --src-token main_token \
+  --dst-site "backup.atlassian.net" \
+  --dst-schema-id 100 \
+  --dst-email admin@backup.com \
+  --dst-token backup_token \
+  --force \
+  --log-level DEBUG
+```
+
+#### Example: With HTTP Tracing (Debugging)
+```bash
+python sync_icons_schema.py \
+  --src-site "test.atlassian.net" \
+  --src-schema-id 1 \
+  --src-email tester@test.com \
+  --src-token test_token \
+  --dst-site "test2.atlassian.net" \
+  --dst-schema-id 2 \
+  --dst-email tester@test2.com \
+  --dst-token test2_token \
+  --log-level DEBUG \
+  --trace-http \
+  --max-workers 4
+```
+
+#### Output Example
+```
+Icon sync plan (source → destination)
+┌───────────────┬──────────────┬──────────────┬────────────┬─────────────┐
+│ Action        │ Type name    │ Source iconId│ Dest typeId│ Curr dest   │
+├───────────────┼──────────────┼──────────────┼────────────┼─────────────┤
+│ UPDATE        │ User         │ icon-123     │ 101        │ icon-456    │
+│ SKIP          │ Group        │ icon-789     │ 102        │ icon-789    │
+│ MISSING_DST   │ Hardware     │ icon-abc     │ -          │ -           │
+│ SKIP_NO_SRC   │ Old Type     │ None         │ 103        │ icon-xyz    │
+└───────────────┴──────────────┴──────────────┴────────────┴─────────────┘
+
+Summary: status=SUCCESS, updated=1, errors=0, planned=1
+```
+
+#### Matching Logic
+```
+Source Type Names    Destination Type Names    Action (without --force)
+────────────────────────────────────────────────────────────────────────
+User                 User                      UPDATE if icons differ
+User                 user                      SKIP or UPDATE if --ignore-case
+Hardware             (not in dest)             MISSING_DST
+Old Type             (removed)                 (no entry)
+Service (no icon)    Service                   SKIP_NO_SRC_ICON
+```
+
+---
+
+## Common Parameters Across Scripts
+
+### Authentication
+- **Email**: Atlassian account email address
+- **PAT Token**: Generate at https://id.atlassian.com/manage-profile/security/api-tokens (Personal Access Token)
+
+### Logging
+- `--log-level {DEBUG, INFO, WARN, ERROR}`: Controls verbosity (default: INFO)
+  - **DEBUG**: Detailed operation logs, HTTP traces, full payloads
+  - **INFO**: High-level progress, key milestones
+  - **WARN**: Warnings and non-critical issues
+  - **ERROR**: Errors only
+
+### Common Patterns
+- **Dry-Run**: Shows what would happen without making changes (`--dry-run`)
+- **Parallel Execution**: Controls concurrency (`--max-workers N`)
+- **Error Handling**: Continue despite errors (`--continue-on-error`) or fail fast (`--fail-fast`)
+- **Interactive Prompts**: Missing credentials prompted interactively if not provided
+
+---
+
+## Error Handling & Troubleshooting
+
+### Authentication Failures
+```
+Error: Auth/permission error: 401 Unauthorized
+→ Check email, API token, and that it hasn't expired
+→ Verify account has necessary permissions in Jira
+```
+
+### Rate Limiting
+```
+Error: 429 Too Many Requests
+→ Script automatically backs off and retries
+→ Reduce --max-workers if frequently rate-limited
+```
+
+### Schema Not Found
+```
+Error: No object types found; nothing to export.
+→ Verify schema-id exists and you have access
+→ Check with --dry-run first
+```
+
+### Permission Errors
+```
+Error: Blocked by constraint: Cannot delete, object in use
+→ May need to delete child objects first (scripts handle this automatically)
+→ Check for object dependencies
+```
+
+### Network Timeouts
+- Default timeout: 30 seconds
+- Scripts implement exponential backoff for transient errors
+- Check network connectivity and Atlassian API status
+
+---
+
+## API Endpoints Reference
+
+| Script | Service | Endpoint | Purpose |
+|--------|---------|----------|---------|
+| All | Atlassian Cloud | `https://{site}/rest/servicedeskapi/assets/workspace` | Get workspace ID |
+| Export | Assets API | `https://api.atlassian.com/jsm/assets/workspace/{ws}/v1/objectschema/{id}/objecttypes/flat` | List object types |
+| Export | Assets API | `https://api.atlassian.com/jsm/assets/workspace/{ws}/v1/objecttype/{id}/attributes` | Get attributes |
+| Export | Assets API | `https://api.atlassian.com/jsm/assets/workspace/{ws}/v1/icon/{id}/icon.png` | Download icons |
+| Delete | Assets API | `https://api.atlassian.com/jsm/assets/workspace/{ws}/v1/objecttype/{id}` | Delete object type |
+| Sync | Assets API | `https://api.atlassian.com/jsm/assets/workspace/{ws}/v1/objecttype/{id}` | Update (PUT) icon |
+
+---
+
+## Performance Tips
+
+1. **Parallel Operations**: Increase `--max-workers` for faster bulk operations (16-32 typical)
+2. **Batch Deletions**: Delete multiple schemas in sequence to avoid hitting rate limits
+3. **Icon Syncing**: Match hundreds of types efficiently with parallel workers
+4. **Credential Caching**: Store credentials in environment variables to skip prompts
+5. **Dry-Run First**: Always use `--dry-run` before destructive operations
+
+---
+
+## Security Notes
+
+- **Never commit API tokens** to version control
+- **Use environment variables** for credentials in CI/CD:
+  ```bash
+  export ATLASSIAN_EMAIL="your@email.com"
+  export ATLASSIAN_TOKEN="secret_token"
+  ```
+- **Restrict file permissions** on output files containing schema data
+- **Audit deletions** - keep dry-run logs showing what was deleted
+- **Use service accounts** for automation, not personal accounts
