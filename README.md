@@ -5,6 +5,7 @@
 2. [fast_delete_assets_object_types.py](#2-fast_delete_assets_object_typespy)
 3. [guid_replacer.py](#3-guid_replacerpy)
 4. [sync_icons_schema.py](#4-sync_icons_schemaPy)
+5. [backup_restore_assets_data.py](#5-backup_restore_assets_datapy)
 
 ---
 
@@ -792,11 +793,164 @@ Service (no icon)    Service                   SKIP_NO_SRC_ICON
 
 ---
 
+## 5. backup_restore_assets_data.py
+
+### What It Does
+
+Backs up every **object** in an Assets schema and restores it into the same schema, a
+different schema, or a schema on a different site. The other scripts in this toolkit deal
+with the schema *definition*; this one deals with the data inside it, and can rebuild the
+definition too.
+
+A backup is keyed by object type **name** and attribute **name**, never by the numeric ids
+of the workspace it came from, which is what makes the file portable between sites.
+
+### How It Does It
+
+**Backup**
+
+1. Discovers the workspace, loads the schema, its object types and every attribute definition.
+2. Pages each object type with `POST /object/aql` (`objectTypeId = N`).
+3. Serialises each object keyed by attribute name, resolving the workspace-specific parts
+   into portable form: object references become the target's `objectKey` + label + type,
+   statuses become their name, users become an account id plus email, icons become icon names.
+4. Writes one JSON document, or JSONL streamed to disk for large schemas.
+
+The AQL endpoint caps how many results a single query returns (historically 1000). When a
+scan reports it was capped, the backup re-runs it with `order by objectId` and continues by
+keyset, so a type with 50,000 objects still exports in full. Each type is also cross-checked
+against its reported `objectCount`; a short export exits non-zero rather than reporting
+success.
+
+**Restore**
+
+1. Maps the backup's object types and attributes onto the target **by name** (`--map-file`
+   handles renames, `--ignore-case` relaxes matching), and prints the full mapping before
+   writing anything.
+2. With `--create-missing-types`, builds the structure first: object types parents-first so
+   inheritance survives and icons matched by name, then attributes -- object references
+   pointed at the newly created types, status values remapped by name, cardinality, options,
+   suffix, regex and the label flag carried over. Assets creates `Key`, `Created`, `Updated`
+   and the `Name` label attribute itself, so those are never duplicated.
+3. **Pass 1** writes the objects. Object types are visited in dependency order, so a
+   mandatory reference usually resolves on the first write instead of failing validation.
+4. **Pass 2** links the references that could not be resolved yet -- forward references,
+   reference cycles, same-type references.
+
+Existing objects are matched with `--match-by`, which is what makes a restore idempotent:
+
+| `--match-by` | Use when |
+|---|---|
+| `key` | Restoring into the schema the backup came from, **or** into a fresh/empty schema where nothing can collide. Exact 1:1. |
+| `label` | Refreshing an existing schema. Beware: objects sharing a label collapse into one, and the run warns when that would happen. |
+| `attribute:<Name>` | You have a real business key such as a serial number. |
+
+Anything that cannot be restored -- an unresolved reference, a failed object type -- is
+reported and forces a non-zero exit, so an incomplete restore cannot be mistaken for a clean
+one.
+
+### How to Run It
+
+**Back up a schema**
+
+```bash
+python backup_restore_assets_data.py backup \
+  --site "yourcompany.atlassian.net" \
+  --schema-id 27 \
+  --email "you@company.com" \
+  --pat-token "YOUR_PAT_TOKEN" \
+  --out ./backups/schema27.jsonl
+```
+
+**Restore into an empty schema** (create the schema in the Assets UI first, then):
+
+```bash
+python backup_restore_assets_data.py restore \
+  --schema-id 42 \
+  --in ./backups/schema27.jsonl \
+  --create-missing-types \
+  --match-by key \
+  --dry-run
+```
+
+Drop `--dry-run` to execute. `--dry-run` simulates the structure it would create, so the
+preview reports the real object and attribute counts rather than zeros.
+
+**Restore onto a different site**
+
+```bash
+python backup_restore_assets_data.py restore \
+  --env-file .env.target \
+  --schema-id 42 \
+  --in ./backups/schema27.jsonl \
+  --create-missing-types --match-by key
+```
+
+**Key options**
+
+| Option | Effect |
+|---|---|
+| `--create-missing-types` | Build object types and attributes the target lacks |
+| `--match-by key\|label\|attribute:<Name>` | How existing objects are matched (default `label`) |
+| `--on-existing update\|skip\|create` | What to do on a match (default `update`) |
+| `--map-file FILE` | Rename map for schemas whose names drifted |
+| `--no-clear` | On update, leave target attributes absent from the backup untouched |
+| `--resolve-users-by-email` | Re-resolve user attributes against the target site |
+| `--delete-extra` (+ `--yes`) | Delete target objects not in the backup (exact mirror) |
+| `--allow-unresolved-references` | Exit 0 even when some references could not be resolved |
+| `--report FILE` | JSON report: mapping, counts, failures, every unresolved reference |
+| `--aql "..."` | Extra AQL predicate ANDed onto each backup query |
+
+**Exit codes**: `0` clean, `2` something was not restored, `1` fatal error (bad credentials).
+
+### What It Does Not Cover
+
+- **Object attachments.** The Assets Cloud REST API exposes no public endpoints for them
+  ([JSDCLOUD-10454](https://jira.atlassian.com/browse/JSDCLOUD-10454)).
+- **The object schema itself.** Create the empty schema first; `--create-missing-types`
+  fills in object types and attributes, not the schema container.
+- **Project / Version / Confluence attributes** are captured, but their ids belong to the
+  source site and are flagged with a warning when restored elsewhere.
+
+---
+
 ## Common Parameters Across Scripts
 
 ### Authentication
 - **Email**: Atlassian account email address
 - **PAT Token**: Generate at https://id.atlassian.com/manage-profile/security/api-tokens (Personal Access Token)
+  - Use a **classic (unscoped)** token. Scoped tokens also start with `ATATT` but are
+    rejected by the site-level REST endpoints these scripts call.
+  - The email must be the account that created the token, or auth fails with a 401 that
+    looks identical to a bad token.
+
+#### Using a .env file
+
+All scripts read credentials from a gitignored `.env` file, so they do not have to be
+repeated on every command:
+
+```bash
+cp .env.example .env
+chmod 600 .env
+```
+
+```ini
+ATLASSIAN_SITE=yourcompany.atlassian.net
+ATLASSIAN_EMAIL=you@company.com
+ATLASSIAN_PAT_TOKEN=ATATT3x...        # ATLASSIAN_API_TOKEN / ATLASSIAN_TOKEN also accepted
+```
+
+`sync_icons_schema.py` additionally reads `ATLASSIAN_DST_SITE`, `ATLASSIAN_DST_EMAIL` and
+`ATLASSIAN_DST_API_TOKEN`, each falling back to the source variable when unset.
+
+Precedence, highest first: command-line flags, then real environment variables (an `export`,
+or a secrets manager injecting the value), then the `.env` file, then an interactive prompt
+for whatever is still missing. Because the file never overwrites a variable that is already
+set, you can keep a `.env` for everyday use and still override one value for a single run.
+
+Lookup order: `--env-file <path>` if given (a missing path is an error, not a silent
+fallback), then `./.env`, then a `.env` next to the script and in its parent directories.
+The loader warns if the file is readable by other users, and never logs the values.
 
 ### Logging
 - `--log-level {DEBUG, INFO, WARN, ERROR}`: Controls verbosity (default: INFO)
