@@ -1,9 +1,13 @@
 #!/usr/bin/env python3
-import argparse, base64, getpass, sys, time, json, math
+import argparse, base64, getpass, os, sys, time, json, math
 from typing import Dict, List, Any, Optional, Set, Tuple
 from datetime import datetime
 import anyio
 import httpx
+import pathlib
+
+from assets_env import (add_env_file_argument, env_file_from_argv, env_token,
+                        load_env_file)
 from rich.console import Console
 from rich.table import Table
 
@@ -31,8 +35,8 @@ def ask_if_missing(args):
         args.schema_id = input("Schema ID: ").strip()
     if not args.email:
         args.email = input("Email: ").strip()
-    if not args.pat_token:
-        args.pat_token = getpass.getpass("PAT token: ").strip()
+    if not args.api_token:
+        args.api_token = getpass.getpass("PAT token: ").strip()
     return args
 
 def make_client(b64_basic_auth: str) -> httpx.AsyncClient:
@@ -178,7 +182,7 @@ async def app(args) -> int:
     if args.fail_fast:
         args.continue_on_error = False
 
-    basic = b64_basic(args.email, args.pat_token)
+    basic = b64_basic(args.email, args.api_token)
     async with make_client(basic) as client:
         log("INFO", f"Discovering workspace for {args.site} …")
         ws = await get_workspace_id(client, args.site)
@@ -230,11 +234,20 @@ async def app(args) -> int:
         return 0 if (grand_errors == 0 or (grand_deleted > 0 and args.continue_on_error)) else 2
 
 def main():
+    try:
+        load_env_file(env_file_from_argv(sys.argv[1:]), log=log,
+                      start_dir=pathlib.Path(__file__).resolve().parent)
+    except (RuntimeError, OSError) as ex:
+        log("ERROR", str(ex))
+        return 1
+
     ap = argparse.ArgumentParser(description="FAST delete of ALL Object Types in a JSM Assets Cloud schema (parallel waves).")
-    ap.add_argument("--site", help="yourcompany.atlassian.net")
-    ap.add_argument("--schema-id", dest="schema_id", help="Assets schema ID")
-    ap.add_argument("--email", help="Account email")
-    ap.add_argument("--pat-token", dest="pat_token", help="Personal Access Token")
+    add_env_file_argument(ap)
+    ap.add_argument("--site", default=os.getenv("ATLASSIAN_SITE"), help="yourcompany.atlassian.net")
+    ap.add_argument("--schema-id", dest="schema_id", default=None, help="Assets schema ID")
+    ap.add_argument("--email", default=os.getenv("ATLASSIAN_EMAIL"), help="Account email")
+    ap.add_argument("--pat-token", "--api-token", dest="api_token", default=env_token(),
+                    help="Personal Access Token")
     ap.add_argument("--max-workers", type=int, default=DEFAULT_MAX_WORKERS, help=f"Parallel deletions per wave (default {DEFAULT_MAX_WORKERS})")
     ap.add_argument("--dry-run", action="store_true", help="Plan only; no deletions")
     ap.add_argument("--continue-on-error", action="store_true", default=True, help="Keep going on errors (default true)")

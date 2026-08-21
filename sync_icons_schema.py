@@ -2,7 +2,7 @@
 # sync_assets_icons.py — copies object type icons (by name) between JSM Assets Cloud schemas
 # Shows exact PUTs & responses with --log-level DEBUG (and full HTTP traces with --trace-http)
 
-import argparse, base64, getpass, sys
+import argparse, base64, getpass, os, pathlib, sys
 from typing import Dict, Any, List, Tuple
 from datetime import datetime
 import anyio
@@ -18,6 +18,9 @@ RETRY_BACKOFF = [0, 1, 2, 4, 8]
 MAX_BODY_LOG = 2048  # bytes to print from HTTP bodies
 
 # ----- log level control -----
+from assets_env import (add_env_file_argument, env_dst, env_file_from_argv,
+                        env_token, load_env_file)
+
 LEVELS = {"DEBUG": 10, "INFO": 20, "WARN": 30, "ERROR": 40}
 current_level = LEVELS["INFO"]
 
@@ -249,17 +252,25 @@ async def sync_icons(args) -> int:
 
 # ---------- CLI ----------
 def main():
+    try:
+        load_env_file(env_file_from_argv(sys.argv[1:]), log=log,
+                      start_dir=pathlib.Path(__file__).resolve().parent)
+    except (RuntimeError, OSError) as ex:
+        log("ERROR", str(ex))
+        return 1
+
     ap = argparse.ArgumentParser(description="Copy object type icons from source Assets Cloud schema to destination schema (match by name).")
-    # source
-    ap.add_argument("--src-site")
-    ap.add_argument("--src-schema-id")
-    ap.add_argument("--src-email")
-    ap.add_argument("--src-token", help="Source PAT (Personal Access Token)")
-    # destination
-    ap.add_argument("--dst-site")
-    ap.add_argument("--dst-schema-id")
-    ap.add_argument("--dst-email")
-    ap.add_argument("--dst-token", help="Destination PAT (Personal Access Token)")
+    add_env_file_argument(ap)
+    # source -- ATLASSIAN_SITE / ATLASSIAN_EMAIL / ATLASSIAN_API_TOKEN
+    ap.add_argument("--src-site", default=os.getenv("ATLASSIAN_SITE"))
+    ap.add_argument("--src-schema-id", default=None)
+    ap.add_argument("--src-email", default=os.getenv("ATLASSIAN_EMAIL"))
+    ap.add_argument("--src-token", default=env_token(), help="Source PAT (Personal Access Token)")
+    # destination -- ATLASSIAN_DST_*, each falling back to the source variable above
+    ap.add_argument("--dst-site", default=env_dst("SITE"))
+    ap.add_argument("--dst-schema-id", default=None)
+    ap.add_argument("--dst-email", default=env_dst("EMAIL"))
+    ap.add_argument("--dst-token", default=env_dst("API_TOKEN"), help="Destination PAT (Personal Access Token)")
     # behavior
     ap.add_argument("--ignore-case", action="store_true", help="Match names case-insensitively")
     ap.add_argument("--force", action="store_true", help="Update even when destination already has the same icon id")

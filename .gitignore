@@ -1,0 +1,26 @@
+# Python
+*.py[cod]
+__pycache__/
+.venv/
+venv/
+
+# OS
+.DS_Store
+Thumbs.db
+
+# IDE
+.idea/
+.vscode/
+
+# Local credentials -- never commit real tokens
+.env
+.env.*
+!.env.example
+
+# Assets object-data backups and restore reports -- these contain live CMDB data
+backups/
+*.jsonl
+restore-report*.json
+
+# Schema exports (icons + definitions pulled from a live site)
+assets-schema-export/

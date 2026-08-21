@@ -3,6 +3,10 @@ import argparse, base64, json, os, re, sys, pathlib
 from typing import Dict, Any, List, Optional
 import httpx
 from datetime import datetime
+import getpass
+
+from assets_env import (add_env_file_argument, env_file_from_argv, env_token,
+                        load_env_file)
 
 API_TIMEOUT = 30.0
 UA = "assets-schema-export/1.0"
@@ -63,15 +67,36 @@ def download_icon_png(client: httpx.Client, ws: str, icon_id: str, size: int, ou
     r.raise_for_status()
     return None
 
+def ask_if_missing(args):
+    if not args.site:
+        args.site = input("Site (e.g. yourcompany.atlassian.net): ").strip()
+    if not args.schema_id:
+        args.schema_id = input("Schema ID: ").strip()
+    if not args.email:
+        args.email = input("Email: ").strip()
+    if not args.api_token:
+        args.api_token = getpass.getpass("API token: ").strip()
+    return args
+
 def main():
+    try:
+        load_env_file(env_file_from_argv(sys.argv[1:]), log=log,
+                      start_dir=pathlib.Path(__file__).resolve().parent)
+    except (RuntimeError, OSError) as ex:
+        log("ERROR", str(ex))
+        return 1
+
     ap = argparse.ArgumentParser(description="Export Assets schema definition with icons (Cloud).")
-    ap.add_argument("--site", required=True, help="yourcompany.atlassian.net")
-    ap.add_argument("--schema-id", required=True, help="Assets schema ID")
-    ap.add_argument("--email", required=True)
-    ap.add_argument("--pat-token", required=True)
+    add_env_file_argument(ap)
+    ap.add_argument("--site", default=os.getenv("ATLASSIAN_SITE"), help="yourcompany.atlassian.net")
+    ap.add_argument("--schema-id", dest="schema_id", default=None, help="Assets schema ID")
+    ap.add_argument("--email", default=os.getenv("ATLASSIAN_EMAIL"))
+    ap.add_argument("--pat-token", "--api-token", dest="api_token", default=env_token(),
+                    help="Personal Access Token")
     ap.add_argument("--out-dir", default="./assets-schema-export")
     ap.add_argument("--dry-run", action="store_true")
     args = ap.parse_args()
+    args = ask_if_missing(args)
 
     out_dir = pathlib.Path(args.out_dir)
     out_dir.mkdir(parents=True, exist_ok=True)
@@ -80,7 +105,7 @@ def main():
 
     headers = {
         "User-Agent": UA,
-        "Authorization": f"Basic {b64_basic(args.email, args.pat_token)}",
+        "Authorization": f"Basic {b64_basic(args.email, args.api_token)}",
         "Accept": "application/json",
     }
     with httpx.Client(timeout=API_TIMEOUT, headers=headers) as client:
