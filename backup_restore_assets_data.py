@@ -861,6 +861,29 @@ def build_dependency_order(
     return ordered
 
 
+def find_match_collisions(
+    objects_by_type: Dict[str, List[Dict[str, Any]]], match_by: str
+) -> Dict[str, Dict[str, List[Dict[str, Any]]]]:
+    """Backed-up objects that share a --match-by value, grouped by object type.
+
+    Two records with the same match value resolve to the same target object, so the second
+    overwrites the first instead of creating its own. That is silent data loss, and it is a
+    pure property of the backup plus the chosen --match-by -- knowable before any writes.
+    """
+    out: Dict[str, Dict[str, List[Dict[str, Any]]]] = {}
+    for type_name, records in objects_by_type.items():
+        seen: Dict[str, List[Dict[str, Any]]] = {}
+        for rec in records:
+            mv = match_value_for(rec, match_by)
+            if mv is None:
+                continue
+            seen.setdefault(str(mv).strip().lower(), []).append(rec)
+        dupes = {k: v for k, v in seen.items() if len(v) > 1}
+        if dupes:
+            out[type_name] = dupes
+    return out
+
+
 def structure_creation_order(manifest_types: List[Dict[str, Any]], ignore_case: bool) -> List[Dict[str, Any]]:
     """Order object types so a parent is always created before its children."""
     by_name = {norm(t.get("name"), ignore_case): t for t in manifest_types if t.get("name")}
@@ -1500,12 +1523,6 @@ class Restorer:
                 mv = match_value_for(rec, self.args.match_by)
                 gk = str(mv).strip().lower() if mv is not None else f"\x00unmatchable-{n}"
                 groups.setdefault(gk, []).append(rec)
-            collisions = {k: v for k, v in groups.items() if len(v) > 1 and not k.startswith("\x00")}
-            if collisions:
-                log("WARN", f"{bname}: {len(collisions)} match value(s) are shared by more than one backed-up "
-                            f"object (e.g. {sorted(collisions)[0]!r}); they will be written sequentially onto the "
-                            f"same target object. Use a unique --match-by to keep them apart.")
-
             log("INFO", f"[{i}/{len(order)}] {bname}: restoring {len(records)} object(s) "
                         f"in {len(groups)} group(s) into target type {tid} …")
             done = 0
@@ -1760,6 +1777,31 @@ async def cmd_restore(args: argparse.Namespace) -> int:
         restorer.build_maps()
         restorer.print_plan()
 
+        collisions = find_match_collisions(restorer.objects_by_type, args.match_by)
+        if collisions:
+            lost = sum(len(v) - 1 for d in collisions.values() for v in d.values())
+            ct = Table(title=f"Objects sharing a --match-by {args.match_by!r} value")
+            ct.add_column("Object type")
+            ct.add_column("Shared value")
+            ct.add_column("Objects", justify="right")
+            shown = 0
+            for tname, dupes in sorted(collisions.items()):
+                for value, recs in sorted(dupes.items(), key=lambda kv: -len(kv[1])):
+                    if shown < 25:
+                        ct.add_row(tname, value[:70], str(len(recs)))
+                        shown += 1
+            console.print(ct)
+            if shown < sum(len(d) for d in collisions.values()):
+                log("WARN", f"… and {sum(len(d) for d in collisions.values()) - shown} more shared value(s)")
+            log("ERROR" if not args.allow_match_collisions else "WARN",
+                f"{lost} object(s) would be written onto an object that already took their "
+                f"--match-by value, and would not exist in the target.")
+            if not args.allow_match_collisions:
+                log("ERROR", "Nothing has been written. Use --match-by key for a fresh or same-schema "
+                             "restore (object keys are unique), --match-by attribute:<Name> if you have a "
+                             "business key, or --allow-match-collisions to accept the loss.")
+                return 2
+
         if args.create_missing_types:
             await restorer.create_missing_structure()
             restorer.reset_maps()
@@ -1915,6 +1957,9 @@ def main() -> int:
     r.add_argument("--delete-extra", action="store_true",
                    help="DANGEROUS: delete target objects that are not present in the backup")
     r.add_argument("--yes", action="store_true", help="Skip the --delete-extra confirmation prompt")
+    r.add_argument("--allow-match-collisions", action="store_true",
+                   help="Proceed even when backed-up objects share a --match-by value and would "
+                        "collapse into one target object (default: refuse before writing anything)")
     r.add_argument("--allow-unresolved-references", action="store_true",
                    help="Exit 0 even when some object references could not be resolved in the target "
                         "(default: an incomplete restore exits 2)")

@@ -842,8 +842,16 @@ Existing objects are matched with `--match-by`, which is what makes a restore id
 | `--match-by` | Use when |
 |---|---|
 | `key` | Restoring into the schema the backup came from, **or** into a fresh/empty schema where nothing can collide. Exact 1:1. |
-| `label` | Refreshing an existing schema. Beware: objects sharing a label collapse into one, and the run warns when that would happen. |
+| `label` | Refreshing an existing schema where labels are unique. |
 | `attribute:<Name>` | You have a real business key such as a serial number. |
+
+Before writing anything, the restore checks whether any backed-up objects share a
+`--match-by` value. Two records with the same match value resolve to the same target object,
+so the second would overwrite the first and never exist in the target -- silent data loss.
+That is knowable from the backup alone, so the run prints the offending values and **stops
+with exit 2 having written nothing**. Pick `--match-by key` (object keys are unique, correct
+for a fresh or same-schema restore), `--match-by attribute:<Name>` if you have a business
+key, or pass `--allow-match-collisions` to accept the loss deliberately.
 
 Anything that cannot be restored -- an unresolved reference, a failed object type -- is
 reported and forces a non-zero exit, so an incomplete restore cannot be mistaken for a clean
@@ -897,6 +905,7 @@ python backup_restore_assets_data.py restore \
 | `--no-clear` | On update, leave target attributes absent from the backup untouched |
 | `--resolve-users-by-email` | Re-resolve user attributes against the target site |
 | `--delete-extra` (+ `--yes`) | Delete target objects not in the backup (exact mirror) |
+| `--allow-match-collisions` | Proceed even when backed-up objects share a `--match-by` value |
 | `--allow-unresolved-references` | Exit 0 even when some references could not be resolved |
 | `--report FILE` | JSON report: mapping, counts, failures, every unresolved reference |
 | `--aql "..."` | Extra AQL predicate ANDed onto each backup query |
